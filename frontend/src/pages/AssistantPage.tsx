@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
 import { useLanguage } from '../context/LanguageContext';
 import { getUserConnections, type DatabaseConnection } from '../services/databaseApi';
@@ -261,7 +261,11 @@ const SchemaPanel: React.FC<{ schema: SchemaResponse | null; loading: boolean }>
 export const AssistantPage: React.FC = () => {
   const { connectionId: paramConnectionId } = useParams<{ connectionId?: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useLanguage();
+
+  // Navigation state from ConnectDatabasePage
+  const navState = location.state as { dbPassword?: string; fromConnect?: boolean } | null;
 
   // Connections
   const [connections, setConnections] = useState<DatabaseConnection[]>([]);
@@ -310,6 +314,45 @@ export const AssistantPage: React.FC = () => {
       setSchemaLoading(false);
     }
   }, [t.connectDb.errors.failedBackend]);
+
+  // ── Auto-connect when arriving from the database connection page ───────────
+  const autoConnectedRef = useRef(false);
+  useEffect(() => {
+    if (
+      navState?.fromConnect &&
+      navState?.dbPassword &&
+      paramConnectionId &&
+      connections.length > 0 &&
+      !autoConnectedRef.current
+    ) {
+      autoConnectedRef.current = true;
+      const password = navState.dbPassword;
+
+      // Set state
+      setSelectedConnId(paramConnectionId);
+      setDbPassword(password);
+      setPasswordConfirmed(true);
+
+      // Load schema
+      loadSchema(paramConnectionId, password);
+
+      // Show welcome bubble
+      const conn = connections.find(c => c.id === paramConnectionId);
+      const welcomeMsg = `Connected to **${conn?.database || 'your database'}**. Ask me anything about your data in plain English!`;
+      setBubbles([{
+        id: generateId(),
+        role: 'system',
+        content: welcomeMsg,
+        timestamp: new Date(),
+      }]);
+
+      // Clear navigation state so a page refresh doesn't replay auto-connect
+      navigate(location.pathname, { replace: true, state: null });
+
+      // Focus the chat input
+      setTimeout(() => inputRef.current?.focus(), 300);
+    }
+  }, [navState, paramConnectionId, connections, loadSchema, navigate, location.pathname]);
 
   const handleConfirmPassword = () => {
     if (!dbPassword || !selectedConnId) return;
@@ -396,8 +439,15 @@ export const AssistantPage: React.FC = () => {
 
       setBubbles(prev => [...prev.slice(0, -1), resultBubble]);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-        || 'Something went wrong. Please try again.';
+      let msg = 'Something went wrong. Please try again.';
+      const axErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
+      if (axErr?.response?.data?.detail) {
+        msg = axErr.response.data.detail;
+      } else if (axErr?.response?.status === 404) {
+        msg = 'Database connection not found. Please reconnect your database.';
+      } else if (axErr?.message) {
+        msg = axErr.message;
+      }
       const errBubble: ChatBubble = {
         id: generateId(),
         role: 'assistant',

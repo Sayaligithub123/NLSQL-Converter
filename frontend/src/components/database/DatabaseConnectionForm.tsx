@@ -98,7 +98,9 @@ export const DatabaseConnectionForm: React.FC = () => {
       if (result.success && result.connection_id) {
         setConnStatus('success');
         setStatusMessage(t.connectDb.errors.savedSuccess);
-        setTimeout(() => navigate(`/schema-indexing/${result.connection_id}`), 1200);
+        setTimeout(() => navigate(`/assistant/${result.connection_id}`, {
+          state: { dbPassword: form.password, fromConnect: true },
+        }), 1200);
       } else {
         setConnStatus('error');
         setStatusMessage(result.message || t.connectDb.errors.couldNotSave);

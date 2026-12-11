@@ -99,6 +99,16 @@ export function App() {
                 }
               />
 
+              {/* AI Assistant with pre-selected connection */}
+              <Route
+                path="/assistant/:connectionId"
+                element={
+                  <ProtectedRoute>
+                    <AssistantPage />
+                  </ProtectedRoute>
+                }
+              />
+
               {/* Query History (Screen 6) */}
               <Route
                 path="/history"
